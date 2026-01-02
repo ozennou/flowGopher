@@ -1,0 +1,87 @@
+package auth
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"log"
+	"net/http"
+	"os"
+
+	// "flowGopher/internal/database"
+	"flowGopher/internal/gitlabTools"
+	"flowGopher/internal/tools"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/gitlab"
+)
+
+var gitlabOauthConfig *oauth2.Config
+
+func init() {
+	tools.LoadEnv()
+
+	gitlabOauthConfig = &oauth2.Config{
+		RedirectURL:  os.Getenv("BASEURL") + "/auth/gitlab/callback",
+		ClientID:     os.Getenv("GITLAB_CLIENT_ID"),
+		ClientSecret: os.Getenv("GITLAB_CLIENT_SECRET"),
+		Scopes:       []string{"read_user", "api", "read_repository", "write_repository"},
+		Endpoint:     gitlab.Endpoint,
+	}
+}
+
+func GitlabLoginHandler(w http.ResponseWriter, r *http.Request) {
+	b := make([]byte, 32)
+	rand.Read(b)
+	state := base64.URLEncoding.EncodeToString(b)
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_state",
+		Value:    state,
+		HttpOnly: true,
+		Secure:   false, // false for localhost HTTP, set to true in production with HTTPS //TODO
+		SameSite: http.SameSiteLaxMode,
+		Path:     "/",
+	})
+
+	url := gitlabOauthConfig.AuthCodeURL(state)
+	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+}
+
+func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie("oauth_state")
+	if err != nil || cookie == nil || r.URL.Query().Get("state") != cookie.Value {
+		http.Error(w, "Missing or invalid oauth_state cookie", http.StatusBadRequest)
+		return
+	}
+
+	code := r.URL.Query().Get("code")
+	if code == "" {
+		http.Error(w, "No authorization code received", http.StatusBadRequest)
+		return
+	}
+
+	token, err := gitlabOauthConfig.Exchange(r.Context(), code)
+	if err != nil {
+		log.Printf("Failed to exchange code for token: %v", err)
+		http.Error(w, "Failed to exchange authorization code", http.StatusInternalServerError)
+		return
+	}
+
+	log.Printf("Successfully obtained access token")
+
+	// // Debug: Log token info (remove in production) //TODO
+	// log.Printf("Access Token (first 20 chars): %s...", token.AccessToken[:20])
+	// log.Printf("Token Type: %s", token.TokenType)
+	// log.Printf("Expiry: %s", token.Expiry.String())
+	// log.Printf("Refresh Token (first 20 chars): %s...", token.RefreshToken[:20])
+
+	// Use the access token to connect to GitLab
+	git := gitlabTools.Connect(token.AccessToken)
+	_ = git
+	// database.SaveToken(git, token)
+	// gitlabTools.GetProjects(git)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"message": "GitLab OAuth callback received successfully"}`))
+}
