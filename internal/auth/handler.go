@@ -31,10 +31,29 @@ func InitGitlabOauthConfig() {
 	}
 }
 
+func GetMeHandler(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value(UserKey).(*database.User)
+	log.Printf("GetMeHandler: Retrieved user from context: %+v, ok: %v", user, ok)
+	if !ok || user == nil {
+		http.Error(w, "User not found in context", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	response := `{"gitlab_id": ` + string(rune(user.GitlabID)) + `, "email": "` + user.Email + `", "username": "` + user.Username + `"}`
+	w.Write([]byte(response))
+}
+
 func MountHandler(r *chi.Mux) {
 	r.Route("/auth", func(r chi.Router) {
 		r.Get("/gitlab", GitlabLoginHandler)
 		r.Get("/gitlab/callback", GitlabCallbackHandler)
+	})
+	r.Route("/api", func(r chi.Router) {
+		r.Use(AuthMiddleware)
+
+		r.Get("/me", GetMeHandler)
 	})
 }
 
@@ -91,7 +110,13 @@ func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	database.UpsertGitlabUser(UserInfo, token)
+	_, sessionToken, err := database.UpsertGitlabUser(UserInfo, token)
+	if err != nil {
+		http.Error(w, "Failed to upsert user", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Authorization", "Bearer "+sessionToken)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

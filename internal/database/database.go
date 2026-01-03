@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"flowGopher/internal/gitlabTools"
+	"flowGopher/internal/tools"
 
 	// gitlab "gitlab.com/gitlab-org/api/client-go"
 
@@ -43,23 +45,29 @@ func InitDB() {
 	}
 }
 
-func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, error) {
-	var user User
+func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, string, error) {
+	jwtToken, expiryHours, err := tools.GenerateJWT(gitUser.ID)
+	if err != nil {
+		return nil, "", err
+	}
 
-	err := DB.Where(User{GitlabID: gitUser.ID}).
+	var user User
+	err = DB.Where(User{GitlabID: gitUser.ID}).
 		Assign(User{
-			Email:        gitUser.Email,
-			Username:     gitUser.Username,
-			AccessToken:  token.AccessToken,
-			RefreshToken: token.RefreshToken,
-			TokenExpiry:  token.Expiry,
+			Email:         gitUser.Email,
+			Username:      gitUser.Username,
+			AccessToken:   token.AccessToken,
+			RefreshToken:  token.RefreshToken,
+			TokenExpiry:   token.Expiry,
+			SessionToken:  jwtToken,
+			SessionExpiry: time.Now().Add(time.Duration(expiryHours) * time.Hour),
 		}).
 		FirstOrCreate(&user).Error
 
 	if err != nil {
 		log.Printf("Error upserting user: %v", err)
-		return nil, err
+		return nil, "", err
 	}
 
-	return &user, nil
+	return &user, jwtToken, nil
 }

@@ -14,7 +14,7 @@ type User struct {
 	AccessToken      string // Encrypted at rest //TODO
 	RefreshToken     string // Encrypted at rest
 	TokenExpiry      time.Time
-	SessionToken     string `gorm:"uniqueIndex"` // JWT token for this app
+	SessionToken     string `gorm:"uniqueIndex"` // JWT token for this app //TODO (stateless or not?)
 	SessionExpiry    time.Time
 	LastTokenRefresh time.Time
 }
