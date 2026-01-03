@@ -5,9 +5,11 @@ import (
 	"log"
 	"os"
 
-	gitlab "gitlab.com/gitlab-org/api/client-go"
-	"flowGopher/internal/tools"
+	"flowGopher/internal/gitlabTools"
 
+	// gitlab "gitlab.com/gitlab-org/api/client-go"
+
+	"golang.org/x/oauth2"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -16,8 +18,6 @@ import (
 var DB *gorm.DB
 
 func InitDB() {
-	tools.LoadEnv()
-
 	var err error
 	dbType := os.Getenv("DB_TYPE") // "sqlite" or "postgres"
 	dsn := os.Getenv("DB_URL")     // Connection string
@@ -43,16 +43,23 @@ func InitDB() {
 	}
 }
 
-func SaveToken(git *gitlab.Client, token interface{}) {
-	// username, email, err := gitlabTools.FetchUserInfoFromClaims(git)
-	// if err != nil {
-	// 	log.Printf("Failed to fetch user info: %v", err)
-	// 	return
-	// }
+func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, error) {
+	var user User
 
-	// user := User{
-	// 	Username:    username,
-	// 	Email:       email,
-	// 	AccessToken: token.AccessToken,
-	// }
+	err := DB.Where(User{GitlabID: gitUser.ID}).
+		Assign(User{
+			Email:        gitUser.Email,
+			Username:     gitUser.Username,
+			AccessToken:  token.AccessToken,
+			RefreshToken: token.RefreshToken,
+			TokenExpiry:  token.Expiry,
+		}).
+		FirstOrCreate(&user).Error
+
+	if err != nil {
+		log.Printf("Error upserting user: %v", err)
+		return nil, err
+	}
+
+	return &user, nil
 }

@@ -7,6 +7,12 @@ import (
 	"golang.org/x/oauth2"
 )
 
+type GitlabUser struct {
+	ID       int
+	Username string
+	Email    string
+}
+
 func Connect(token string) *gitlab.Client {
 	ts := oauth2.StaticTokenSource(
 		&oauth2.Token{AccessToken: token},
@@ -18,6 +24,19 @@ func Connect(token string) *gitlab.Client {
 	}
 	log.Printf("Successfully connected to GitLab")
 	return git
+}
+
+func GetUserInfo(git *gitlab.Client) (*GitlabUser, error) {
+	user, _, err := git.Users.CurrentUser()
+	if err != nil {
+		return nil, err
+	}
+
+	return &GitlabUser{
+		ID:       int(user.ID),
+		Username: user.Username,
+		Email:    user.Email,
+	}, nil
 }
 
 func GetProjects(git *gitlab.Client) {

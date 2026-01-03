@@ -7,18 +7,20 @@ import (
 	"net/http"
 	"os"
 
-	// "flowGopher/internal/database"
+	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
-	"flowGopher/internal/tools"
 
+	"github.com/go-chi/chi/v5"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/gitlab"
 )
 
 var gitlabOauthConfig *oauth2.Config
 
-func init() {
-	tools.LoadEnv()
+func InitGitlabOauthConfig() {
+	if os.Getenv("BASEURL") == "" || os.Getenv("GITLAB_CLIENT_ID") == "" || os.Getenv("GITLAB_CLIENT_SECRET") == "" {
+		log.Fatal("Missing required environment variables for GitLab OAuth configuration")
+	}
 
 	gitlabOauthConfig = &oauth2.Config{
 		RedirectURL:  os.Getenv("BASEURL") + "/auth/gitlab/callback",
@@ -27,6 +29,13 @@ func init() {
 		Scopes:       []string{"read_user", "api", "read_repository", "write_repository"},
 		Endpoint:     gitlab.Endpoint,
 	}
+}
+
+func MountHandler(r *chi.Mux) {
+	r.Route("/auth", func(r chi.Router) {
+		r.Get("/gitlab", GitlabLoginHandler)
+		r.Get("/gitlab/callback", GitlabCallbackHandler)
+	})
 }
 
 func GitlabLoginHandler(w http.ResponseWriter, r *http.Request) {
@@ -69,17 +78,20 @@ func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Successfully obtained access token")
 
-	// // Debug: Log token info (remove in production) //TODO
-	// log.Printf("Access Token (first 20 chars): %s...", token.AccessToken[:20])
-	// log.Printf("Token Type: %s", token.TokenType)
-	// log.Printf("Expiry: %s", token.Expiry.String())
-	// log.Printf("Refresh Token (first 20 chars): %s...", token.RefreshToken[:20])
-
-	// Use the access token to connect to GitLab
 	git := gitlabTools.Connect(token.AccessToken)
-	_ = git
-	// database.SaveToken(git, token)
-	// gitlabTools.GetProjects(git)
+	if git == nil {
+		http.Error(w, "Failed to create GitLab client", http.StatusInternalServerError)
+		return
+	}
+
+	UserInfo, err := gitlabTools.GetUserInfo(git)
+	if err != nil {
+		log.Printf("Failed to fetch user info: %v", err)
+		http.Error(w, "Failed to fetch user info from GitLab", http.StatusInternalServerError)
+		return
+	}
+
+	database.UpsertGitlabUser(UserInfo, token)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

@@ -11,7 +11,7 @@ type User struct {
 	Email            string `gorm:"uniqueIndex"`
 	GitlabID         int    `gorm:"uniqueIndex"`
 	Username         string
-	AccessToken      string // Encrypted at rest
+	AccessToken      string // Encrypted at rest //TODO
 	RefreshToken     string // Encrypted at rest
 	TokenExpiry      time.Time
 	SessionToken     string `gorm:"uniqueIndex"` // JWT token for this app

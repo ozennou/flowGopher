@@ -6,22 +6,29 @@ import (
 
 	"flowGopher/internal/auth"
 	"flowGopher/internal/database"
+	"flowGopher/internal/tools"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 func setupRouter() *chi.Mux {
 	r := chi.NewRouter()
 
-	r.Get("/auth/gitlab", auth.GitlabLoginHandler)
-	r.Get("/auth/gitlab/callback", auth.GitlabCallbackHandler)
+	r.Use(middleware.Logger)
+	auth.MountHandler(r)
 
 	return r
 }
 
+func init() {
+	tools.LoadEnv()
+	database.InitDB()
+	auth.InitGitlabOauthConfig()
+}
+
 func main() {
 	r := setupRouter()
-	database.InitDB()
 	log.Println("Starting server on :8080")
 	http.ListenAndServe(":8080", r)
 }
