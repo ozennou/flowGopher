@@ -3,12 +3,15 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
+	"flowGopher/internal/tools"
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/oauth2"
@@ -33,7 +36,6 @@ func InitGitlabOauthConfig() {
 
 func GetMeHandler(w http.ResponseWriter, r *http.Request) {
 	user, ok := r.Context().Value(UserKey).(*database.User)
-	log.Printf("GetMeHandler: Retrieved user from context: %+v, ok: %v", user, ok)
 	if !ok || user == nil {
 		http.Error(w, "User not found in context", http.StatusInternalServerError)
 		return
@@ -41,19 +43,26 @@ func GetMeHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	response := `{"gitlab_id": ` + string(rune(user.GitlabID)) + `, "email": "` + user.Email + `", "username": "` + user.Username + `"}`
-	w.Write([]byte(response))
+	response := map[string]interface{}{
+		"gitlab_id": user.GitlabID,
+		"email":     user.Email,
+		"username":  user.Username,
+	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		log.Printf("Failed to encode response: %v", err)
+	}
 }
 
 func MountHandler(r *chi.Mux) {
 	r.Route("/auth", func(r chi.Router) {
 		r.Get("/gitlab", GitlabLoginHandler)
 		r.Get("/gitlab/callback", GitlabCallbackHandler)
+		r.Post("/refresh", RefreshTokenHandler)
 	})
 	r.Route("/api", func(r chi.Router) {
 		r.Use(AuthMiddleware)
 
-		r.Get("/me", GetMeHandler)
+		r.Get("/me", GetMeHandler) //TODO remove this test endpoint later
 	})
 }
 
@@ -110,15 +119,116 @@ func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, sessionToken, err := database.UpsertGitlabUser(UserInfo, token)
+	_, sessionToken, refreshToken, err := database.UpsertGitlabUser(UserInfo, token)
 	if err != nil {
 		http.Error(w, "Failed to upsert user", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Authorization", "Bearer "+sessionToken)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"message":       "Authentication successful",
+		"access_token":  sessionToken,
+		"refresh_token": refreshToken,
+	})
+}
+
+func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
+	var reqBody struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if reqBody.RefreshToken == "" {
+		http.Error(w, "Refresh token is required", http.StatusBadRequest)
+		return
+	}
+
+	claims, err := tools.VerifyToken(reqBody.RefreshToken)
+	if err != nil {
+		http.Error(w, "Invalid or expired refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	var user database.User
+	err = database.DB.Where("gitlab_id = ? AND refresh_token_session = ? AND refresh_token_expiry > ?",
+		claims.UserID,
+		reqBody.RefreshToken,
+		time.Now(),
+	).First(&user).Error
+	if err != nil {
+		http.Error(w, "Invalid or expired refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	if user.TokenExpiry.Before(time.Now()) {
+		RefreshGitlabToken(&user, w, r)
+	}
+
+	newSessionToken, expiryMins, err := tools.GenerateJWT(user.GitlabID)
+	if err != nil {
+		log.Printf("Failed to generate new JWT: %v", err)
+		http.Error(w, "Failed to generate new session token", http.StatusInternalServerError)
+		return
+	}
+
+	newRefreshToken, refreshDays, err := tools.GenerateRefreshToken(user.GitlabID)
+	if err != nil {
+		log.Printf("Failed to generate new refresh token: %v", err)
+		http.Error(w, "Failed to generate new refresh token", http.StatusInternalServerError)
+		return
+	}
+
+	user.SessionToken = newSessionToken
+	user.SessionExpiry = time.Now().Add(time.Duration(expiryMins) * time.Minute)
+	user.RefreshTokenSession = newRefreshToken
+	user.RefreshTokenExpiry = time.Now().Add(time.Duration(refreshDays) * 24 * time.Hour)
+
+	if err := database.DB.Save(&user).Error; err != nil {
+		log.Printf("Failed to update user session: %v", err)
+		http.Error(w, "Failed to update session", http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"message": "GitLab OAuth callback received successfully"}`))
+	json.NewEncoder(w).Encode(map[string]string{
+		"message":       "Token refreshed successfully",
+		"access_token":  newSessionToken,
+		"refresh_token": newRefreshToken,
+	})
+}
+
+func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Request) {
+	log.Printf("GitLab OAuth token expired, attempting refresh for user %s", user.Username)
+
+	if user.RefreshToken == "" {
+		http.Error(w, "OAuth token expired and no refresh token available. Please re-authenticate", http.StatusUnauthorized)
+		return
+	}
+
+	token := &oauth2.Token{
+		AccessToken:  user.AccessToken,
+		RefreshToken: user.RefreshToken,
+		Expiry:       user.TokenExpiry,
+	}
+
+	newToken, err := gitlabOauthConfig.TokenSource(r.Context(), token).Token()
+	if err != nil {
+		log.Printf("Failed to refresh GitLab OAuth token: %v", err)
+		http.Error(w, "Failed to refresh OAuth token. Please re-authenticate", http.StatusUnauthorized)
+		return
+	}
+
+	user.AccessToken = newToken.AccessToken
+	user.RefreshToken = newToken.RefreshToken
+	user.TokenExpiry = newToken.Expiry
+	user.LastTokenRefresh = time.Now()
+
+	log.Printf("Successfully refreshed GitLab OAuth token for user %s", user.Username)
 }

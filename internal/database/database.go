@@ -45,29 +45,38 @@ func InitDB() {
 	}
 }
 
-func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, string, error) {
-	jwtToken, expiryHours, err := tools.GenerateJWT(gitUser.ID)
+func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, string, string, error) {
+	jwtToken, expiryMins, err := tools.GenerateJWT(gitUser.ID)
 	if err != nil {
-		return nil, "", err
+		log.Printf("Error generating JWT: %v", err)
+		return nil, "", "", err
+	}
+
+	refreshToken, refreshDays, err := tools.GenerateRefreshToken(gitUser.ID)
+	if err != nil {
+		log.Printf("Error generating refresh token: %v", err)
+		return nil, "", "", err
 	}
 
 	var user User
 	err = DB.Where(User{GitlabID: gitUser.ID}).
 		Assign(User{
-			Email:         gitUser.Email,
-			Username:      gitUser.Username,
-			AccessToken:   token.AccessToken,
-			RefreshToken:  token.RefreshToken,
-			TokenExpiry:   token.Expiry,
-			SessionToken:  jwtToken,
-			SessionExpiry: time.Now().Add(time.Duration(expiryHours) * time.Hour),
+			Email:               gitUser.Email,
+			Username:            gitUser.Username,
+			AccessToken:         token.AccessToken,
+			RefreshToken:        token.RefreshToken,
+			TokenExpiry:         token.Expiry,
+			SessionToken:        jwtToken,
+			SessionExpiry:       time.Now().Add(time.Duration(expiryMins) * time.Minute),
+			RefreshTokenSession: refreshToken,
+			RefreshTokenExpiry:  time.Now().Add(time.Duration(refreshDays) * 24 * time.Hour),
 		}).
 		FirstOrCreate(&user).Error
 
 	if err != nil {
 		log.Printf("Error upserting user: %v", err)
-		return nil, "", err
+		return nil, "", "", err
 	}
 
-	return &user, jwtToken, nil
+	return &user, jwtToken, refreshToken, nil
 }
