@@ -52,3 +52,12 @@ func GetProjects(git *gitlab.Client) []*gitlab.Project {
 	}
 	return projects
 }
+
+func GetPipelines(git *gitlab.Client, projectID int) []*gitlab.PipelineInfo {
+	pipelines, _, err := git.Pipelines.ListProjectPipelines(projectID, &gitlab.ListProjectPipelinesOptions{})
+	if err != nil {
+		log.Printf("Failed to list pipelines for project %d: %v", projectID, err)
+		return nil
+	}
+	return pipelines
+}

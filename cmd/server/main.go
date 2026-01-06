@@ -6,6 +6,7 @@ import (
 
 	"flowGopher/internal/auth"
 	"flowGopher/internal/database"
+	"flowGopher/internal/handlers"
 	"flowGopher/internal/routes"
 	"flowGopher/internal/tools"
 
@@ -26,10 +27,14 @@ func init() {
 	tools.LoadEnv()
 	database.InitDB()
 	auth.InitGitlabOauthConfig()
+	// Initialize webhook processor
+	handlers.InitWebhookProcessor()
 }
 
 func main() {
 	r := setupRouter()
 	log.Println("Starting server on :8080")
-	http.ListenAndServe(":8080", r)
+	if err := http.ListenAndServe(":8080", r); err != nil {
+		log.Fatalf("Server failed to start: %v", err)
+	}
 }

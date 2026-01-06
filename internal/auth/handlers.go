@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -31,6 +32,10 @@ func InitGitlabOauthConfig() {
 		Scopes:       []string{"read_user", "api", "read_repository", "write_repository"},
 		Endpoint:     gitlab.Endpoint,
 	}
+}
+
+func GetGitlabOauthConfig() *oauth2.Config {
+	return gitlabOauthConfig
 }
 
 func GitlabLoginHandler(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +139,10 @@ func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if user.TokenExpiry.Before(time.Now()) {
-		RefreshGitlabToken(&user, w, r)
+		if err := RefreshGitlabToken(&user, w, r); err != nil {
+			log.Printf("Failed to refresh GitLab token: %v", err)
+			return
+		}
 	}
 
 	newSessionToken, expiryMins, err := tools.GenerateJWT(user.GitlabID)
@@ -171,12 +179,14 @@ func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Request) {
+func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Request) error {
 	log.Printf("GitLab OAuth token expired, attempting refresh for user %s", user.Username)
 
 	if user.RefreshToken == "" {
-		http.Error(w, "OAuth token expired and no refresh token available. Please re-authenticate", http.StatusUnauthorized)
-		return
+		if w != nil {
+			http.Error(w, "OAuth token expired and no refresh token available. Please re-authenticate", http.StatusUnauthorized)
+		}
+		return fmt.Errorf("no refresh token available")
 	}
 
 	token := &oauth2.Token{
@@ -188,8 +198,10 @@ func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Requ
 	newToken, err := gitlabOauthConfig.TokenSource(r.Context(), token).Token()
 	if err != nil {
 		log.Printf("Failed to refresh GitLab OAuth token: %v", err)
-		http.Error(w, "Failed to refresh OAuth token. Please re-authenticate", http.StatusUnauthorized)
-		return
+		if w != nil {
+			http.Error(w, "Failed to refresh OAuth token. Please re-authenticate", http.StatusUnauthorized)
+		}
+		return fmt.Errorf("failed to refresh token: %w", err)
 	}
 
 	user.AccessToken = newToken.AccessToken
@@ -197,5 +209,11 @@ func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Requ
 	user.TokenExpiry = newToken.Expiry
 	user.LastTokenRefresh = time.Now()
 
+	if err := database.DB.Save(user).Error; err != nil {
+		log.Printf("Failed to save refreshed tokens: %v", err)
+		return fmt.Errorf("failed to save tokens: %w", err)
+	}
+
 	log.Printf("Successfully refreshed GitLab OAuth token for user %s", user.Username)
+	return nil
 }
