@@ -39,19 +39,16 @@ func GetUserInfo(git *gitlab.Client) (*GitlabUser, error) {
 	}, nil
 }
 
-func GetProjects(git *gitlab.Client) {
-	owned := true
+func GetProjects(git *gitlab.Client) []*gitlab.Project {
+	membership := true
+	minAccessLevel := gitlab.ReporterPermissions // 20 - can read/run CI pipelines
 	projects, _, err := git.Projects.ListProjects(&gitlab.ListProjectsOptions{
-		Owned: &owned,
+		Membership:     &membership,
+		MinAccessLevel: &minAccessLevel,
 	})
 	if err != nil {
 		log.Printf("Failed to list projects: %v", err)
-		return
+		return nil
 	}
-
-	log.Printf("Found %d personal repositories:", len(projects))
-	for _, project := range projects {
-		log.Printf("- ID: %d, Name: %s, Path: %s, URL: %s",
-			project.ID, project.Name, project.PathWithNamespace, project.WebURL)
-	}
+	return projects
 }

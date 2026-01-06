@@ -6,6 +6,7 @@ import (
 
 	"flowGopher/internal/auth"
 	"flowGopher/internal/database"
+	"flowGopher/internal/routes"
 	"flowGopher/internal/tools"
 
 	"github.com/go-chi/chi/v5"
@@ -16,7 +17,7 @@ func setupRouter() *chi.Mux {
 	r := chi.NewRouter()
 
 	r.Use(middleware.Logger)
-	auth.MountHandler(r)
+	routes.MountHandler(r)
 
 	return r
 }

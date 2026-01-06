@@ -13,7 +13,6 @@ import (
 	"flowGopher/internal/gitlabTools"
 	"flowGopher/internal/tools"
 
-	"github.com/go-chi/chi/v5"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/gitlab"
 )
@@ -32,38 +31,6 @@ func InitGitlabOauthConfig() {
 		Scopes:       []string{"read_user", "api", "read_repository", "write_repository"},
 		Endpoint:     gitlab.Endpoint,
 	}
-}
-
-func GetMeHandler(w http.ResponseWriter, r *http.Request) {
-	user, ok := r.Context().Value(UserKey).(*database.User)
-	if !ok || user == nil {
-		http.Error(w, "User not found in context", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	response := map[string]interface{}{
-		"gitlab_id": user.GitlabID,
-		"email":     user.Email,
-		"username":  user.Username,
-	}
-	if err := json.NewEncoder(w).Encode(response); err != nil {
-		log.Printf("Failed to encode response: %v", err)
-	}
-}
-
-func MountHandler(r *chi.Mux) {
-	r.Route("/auth", func(r chi.Router) {
-		r.Get("/gitlab", GitlabLoginHandler)
-		r.Get("/gitlab/callback", GitlabCallbackHandler)
-		r.Post("/refresh", RefreshTokenHandler)
-	})
-	r.Route("/api", func(r chi.Router) {
-		r.Use(AuthMiddleware)
-
-		r.Get("/me", GetMeHandler) //TODO remove this test endpoint later
-	})
 }
 
 func GitlabLoginHandler(w http.ResponseWriter, r *http.Request) {
