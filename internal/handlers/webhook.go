@@ -2,11 +2,18 @@ package handlers
 
 import (
 	"encoding/json"
+	"flowGopher/internal/database"
+	"flowGopher/internal/gitlabTools"
+	"flowGopher/internal/middleware"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
 
 // GitLabPipelineEvent models the subset of fields we care about from GitLab's Pipeline Hook payload.
@@ -71,7 +78,6 @@ func processPipelineEvents() {
 	}
 }
 
-// GitLabWebhookHandler handles GitLab webhook POSTs and enqueues pipeline events for async processing.
 func GitLabWebhookHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -143,4 +149,68 @@ func GitLabWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("queuedropped"))
 	}
+}
+
+func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
+	projectIdStr := chi.URLParam(r, "projectID")
+	if projectIdStr == "" {
+		http.Error(w, "Missing project_id in URL path", http.StatusBadRequest)
+		return
+	}
+
+	projectID, err := strconv.Atoi(projectIdStr)
+	if err != nil {
+		http.Error(w, "Invalid project_id in URL path", http.StatusBadRequest)
+		return
+	}
+
+	// Get user from context
+	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
+	if !ok {
+		http.Error(w, "Unauthorized test", http.StatusUnauthorized)
+		return
+	}
+
+	// Create GitLab client with user's token
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
+		return
+	}
+
+	// Get webhook secret from environment
+	webhookSecret := os.Getenv("GITLAB_WEBHOOK_SECRET")
+	if webhookSecret == "" {
+		log.Printf("[webhook] missing GITLAB_WEBHOOK_SECRET env")
+		http.Error(w, "Server not configured", http.StatusInternalServerError)
+		return
+	}
+
+	// Construct webhook URL - you might want to make this configurable
+	baseURL := os.Getenv("BASEURL")
+	if baseURL == "" {
+		baseURL = "http://localhost:8080" // fallback for development
+	}
+	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
+
+	// Add webhook to the project
+	hook, err := gitlabTools.AddProjectWebhook(gitClient, projectID, webhookURL, webhookSecret)
+	if err != nil {
+		log.Printf("Failed to add webhook to project %d: %v", projectID, err)
+		http.Error(w, "Failed to add webhook", http.StatusInternalServerError)
+		return
+	}
+
+	// Return success response with webhook details
+	response := map[string]interface{}{
+		"success": true,
+		"message": "Webhook successfully created",
+		"hook": map[string]interface{}{
+			"id":  hook.ID,
+			"url": hook.URL,
+		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
 }

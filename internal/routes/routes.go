@@ -9,8 +9,9 @@ import (
 )
 
 func MountHandler(r *chi.Mux) {
-	// Webhooks (no auth middleware; secured via shared secret)
-	r.Post("/webhooks/gitlab", handlers.GitLabWebhookHandler)
+	r.Route("/webhooks", func(r chi.Router) {
+		r.Post("/gitlab", handlers.GitLabWebhookHandler)
+	})
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Get("/gitlab", auth.GitlabLoginHandler)
@@ -22,6 +23,9 @@ func MountHandler(r *chi.Mux) {
 
 		r.Get("/projects", handlers.ListProjectsHandler)
 		r.Get("/projects/{projectID}/pipelines", handlers.GetPipelinesHandler)
+
+		r.Get("/subscribe/{projectID}", handlers.WebhookSubscribeHandler)
+
 		r.Get("/me", handlers.GetMeHandler) //TODO remove this test endpoint later
 	})
 }
