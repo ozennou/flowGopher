@@ -79,11 +79,6 @@ func processPipelineEvents() {
 }
 
 func GitLabWebhookHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	secret := os.Getenv("GITLAB_WEBHOOK_SECRET")
 	if secret == "" {
 		log.Printf("[webhook] missing GITLAB_WEBHOOK_SECRET env")
@@ -106,7 +101,6 @@ func GitLabWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Basic content-type and size limits
 	ct := r.Header.Get("Content-Type")
 	if !strings.HasPrefix(ct, "application/json") {
 		http.Error(w, "Unsupported Media Type", http.StatusUnsupportedMediaType)
@@ -190,7 +184,6 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
 
-	// Add webhook to the project
 	hook, err := gitlabTools.AddProjectWebhook(gitClient, projectID, webhookURL, webhookSecret)
 	if err != nil {
 		log.Printf("Failed to add webhook to project %d: %v", projectID, err)
@@ -203,7 +196,6 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Return success response with webhook details
 	response := map[string]interface{}{
 		"success": true,
 		"message": "Webhook successfully created",

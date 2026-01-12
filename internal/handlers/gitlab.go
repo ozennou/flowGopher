@@ -5,11 +5,20 @@ import (
 	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
 	"flowGopher/internal/middleware"
+	"io"
+	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
+
+type GitlabRunPipelinePayload struct {
+	ID        int    `json:"id"`
+	ProjectId int    `json:"project_id"`
+	Ref       string `json:"ref"`
+}
 
 func ListProjectsHandler(w http.ResponseWriter, r *http.Request) {
 	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
@@ -105,4 +114,63 @@ func GetPipelinesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(response)
+}
+
+func RerunPipelineHandler(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
+
+	if !ok || user == nil {
+		http.Error(w, "User not found in context", http.StatusInternalServerError)
+		return
+	}
+
+	ct := r.Header.Get("Content-Type")
+	if !strings.HasPrefix(ct, "application/json") {
+		http.Error(w, "Unsupported Media Type", http.StatusUnsupportedMediaType)
+		return
+	}
+
+	const maxBodyBytes = int64(2 << 20) // 2MB
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	defer r.Body.Close()
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		log.Printf("read body error: %v", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+
+	var payload GitlabRunPipelinePayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		log.Printf("json unmarshal error: %v", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+
+	pipelineID := payload.ID
+	projectId := payload.ProjectId
+	if pipelineID == 0 || projectId == 0 {
+		http.Error(w, "Missing pipeline ID or project ID in request body", http.StatusBadRequest)
+		return
+	}
+
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to create GitLab client", http.StatusInternalServerError)
+		return
+	}
+
+	_, err = gitlabTools.RunPipeline(gitClient, projectId, payload.Ref)
+	if err != nil {
+		log.Printf("Failed to run pipeline: %v", err)
+		http.Error(w, "Failed to rerun the latest pipeline", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Pipeline rerun successfully triggered",
+	})
 }
