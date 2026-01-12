@@ -142,11 +142,6 @@ func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := RefreshGitlabToken(&user, w, r); err != nil {
-		log.Printf("Failed to refresh GitLab token: %v", err)
-		return
-	}
-
 	newSessionToken, expiryMins, err := tools.GenerateJWT(user.GitlabID)
 	if err != nil {
 		log.Printf("Failed to generate new JWT: %v", err)

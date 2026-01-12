@@ -171,14 +171,6 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create GitLab client with user's token
-	gitClient := gitlabTools.Connect(user.AccessToken)
-	if gitClient == nil {
-		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
-		return
-	}
-
-	// Get webhook secret from environment
 	webhookSecret := os.Getenv("GITLAB_WEBHOOK_SECRET")
 	if webhookSecret == "" {
 		log.Printf("[webhook] missing GITLAB_WEBHOOK_SECRET env")
@@ -186,7 +178,12 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Construct webhook URL - you might want to make this configurable
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
+		return
+	}
+
 	baseURL := os.Getenv("BASEURL")
 	if baseURL == "" {
 		baseURL = "http://localhost:8080" // fallback for development
@@ -214,6 +211,53 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 			"id":  hook.ID,
 			"url": hook.URL,
 		},
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+func WebhookUnsubscribeHandler(w http.ResponseWriter, r *http.Request) {
+	projectIdStr := chi.URLParam(r, "projectID")
+	if projectIdStr == "" {
+		http.Error(w, "Missing project_id in URL path", http.StatusBadRequest)
+		return
+	}
+
+	projectID, err := strconv.Atoi(projectIdStr)
+	if err != nil {
+		http.Error(w, "Invalid project_id in URL path", http.StatusBadRequest)
+		return
+	}
+
+	baseURL := os.Getenv("BASEURL")
+	if baseURL == "" {
+		baseURL = "http://localhost:8080" // fallback for development
+	}
+	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
+
+	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
+	if !ok {
+		http.Error(w, "Unauthorized test", http.StatusUnauthorized)
+		return
+	}
+
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
+		return
+	}
+
+	err = gitlabTools.RemoveProjectWebhooks(gitClient, projectID, webhookURL)
+	if err != nil {
+		log.Printf("Failed to remove webhooks from project %d: %v", projectID, err)
+		http.Error(w, "Failed to remove webhooks", http.StatusInternalServerError)
+		return
+	}
+
+	response := map[string]interface{}{
+		"success": true,
+		"message": "Webhooks successfully removed",
 	}
 
 	w.Header().Set("Content-Type", "application/json")
