@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"flowGopher/internal/auth"
 	"flowGopher/internal/database"
 	"flowGopher/internal/tools"
 )
@@ -42,6 +43,11 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		).First(&user).Error
 		if err != nil {
 			http.Error(w, "User not found or session invalid", http.StatusUnauthorized)
+			return
+		}
+
+		if err := auth.RefreshGitlabToken(&user, nil, r); err != nil {
+			http.Error(w, "Failed to refresh GitLab token", http.StatusUnauthorized)
 			return
 		}
 

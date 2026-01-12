@@ -57,6 +57,14 @@ func GitlabLoginHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
+	err_str := r.URL.Query().Get("error")
+	if err_str != "" {
+		err_desc := r.URL.Query().Get("error_description")
+		log.Printf("GitLab OAuth error: %s", err_desc)
+		http.Error(w, "GitLab OAuth error: "+err_desc, http.StatusBadRequest)
+		return
+	}
+
 	cookie, err := r.Cookie("oauth_state")
 	if err != nil || cookie == nil || r.URL.Query().Get("state") != cookie.Value {
 		http.Error(w, "Missing or invalid oauth_state cookie", http.StatusBadRequest)
@@ -64,10 +72,6 @@ func GitlabCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code := r.URL.Query().Get("code")
-	if code == "" {
-		http.Error(w, "No authorization code received", http.StatusBadRequest)
-		return
-	}
 
 	token, err := gitlabOauthConfig.Exchange(r.Context(), code)
 	if err != nil {
@@ -138,11 +142,9 @@ func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if user.TokenExpiry.Before(time.Now()) {
-		if err := RefreshGitlabToken(&user, w, r); err != nil {
-			log.Printf("Failed to refresh GitLab token: %v", err)
-			return
-		}
+	if err := RefreshGitlabToken(&user, w, r); err != nil {
+		log.Printf("Failed to refresh GitLab token: %v", err)
+		return
 	}
 
 	newSessionToken, expiryMins, err := tools.GenerateJWT(user.GitlabID)
@@ -180,6 +182,10 @@ func RefreshTokenHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func RefreshGitlabToken(user *database.User, w http.ResponseWriter, r *http.Request) error {
+	if !user.TokenExpiry.Before(time.Now()) {
+		return nil
+	}
+
 	log.Printf("GitLab OAuth token expired, attempting refresh for user %s", user.Username)
 
 	if user.RefreshToken == "" {
