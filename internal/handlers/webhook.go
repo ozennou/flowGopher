@@ -201,6 +201,11 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if hook == nil {
+		http.Error(w, "Webhook already exists", http.StatusConflict)
+		return
+	}
+
 	// Return success response with webhook details
 	response := map[string]interface{}{
 		"success": true,

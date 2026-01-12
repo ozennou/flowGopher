@@ -62,10 +62,26 @@ func GetPipelines(git *gitlab.Client, projectID int) []*gitlab.PipelineInfo {
 	return pipelines
 }
 
-// AddProjectWebhook creates a webhook for the specified project.
-// hookURL is the URL that will receive webhook events (e.g., https://yourdomain.com/webhooks/gitlab)
-// token is the secret token used to validate webhook requests
+func isWebhookAlreadyAdded(git *gitlab.Client, projectID int, hookURL string) bool {
+	hooks, _, err := git.Projects.ListProjectHooks(projectID, &gitlab.ListProjectHooksOptions{})
+	if err != nil {
+		log.Printf("Failed to list webhooks for project %d: %v", projectID, err)
+		return false
+	}
+
+	for _, hook := range hooks {
+		if hook.URL == hookURL {
+			return true
+		}
+	}
+	return false
+}
+
 func AddProjectWebhook(git *gitlab.Client, projectID int, hookURL string, token string) (*gitlab.ProjectHook, error) {
+	if isWebhookAlreadyAdded(git, projectID, hookURL) {
+		log.Printf("Webhook already exists for project %d with URL %s", projectID, hookURL)
+		return nil, nil
+	}
 	name := "flowGopher Webhook"
 	pipelineEvents := true
 	enableSSLVerification := false
