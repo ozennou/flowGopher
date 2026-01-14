@@ -147,7 +147,7 @@ func RerunPipelineHandler(w http.ResponseWriter, r *http.Request) {
 	_, err := gitlabTools.ReRunPipeline(gitClient, projectID, pipelineID)
 	if err != nil {
 		log.Printf("Failed to run pipeline: %v", err)
-		http.Error(w, "Failed to rerun the latest pipeline", http.StatusInternalServerError)
+		http.Error(w, "Failed to rerun the latest pipeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -197,7 +197,7 @@ func RunPipeline(w http.ResponseWriter, r *http.Request) {
 	_, err := gitlabTools.RunPipeline(gitClient, projectID, ref)
 	if err != nil {
 		log.Printf("Failed to run pipeline: %v", err)
-		http.Error(w, "Failed to run the pipeline", http.StatusInternalServerError)
+		http.Error(w, "Failed to run the pipeline: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -205,5 +205,105 @@ func RunPipeline(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Pipeline run successfully triggered",
+	})
+}
+
+func CancelPipelineHandler(w http.ResponseWriter, r *http.Request) {
+	type GitlabCancelPipelinePayload struct {
+		ID        int64 `json:"id"`
+		ProjectId int   `json:"project_id"`
+	}
+
+	user := getUser(w, r)
+	if user == nil {
+		return
+	}
+
+	body := getBody(w, r)
+	if body == nil {
+		return
+	}
+
+	var payload GitlabCancelPipelinePayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		log.Printf("json unmarshal error: %v", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+
+	pipelineID := payload.ID
+	projectID := payload.ProjectId
+	if pipelineID == 0 || projectID == 0 {
+		http.Error(w, "Missing pipeline ID or project ID in request body", http.StatusBadRequest)
+		return
+	}
+
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to create GitLab client", http.StatusInternalServerError)
+		return
+	}
+
+	_, err := gitlabTools.CancelPipeline(gitClient, projectID, pipelineID)
+	if err != nil {
+		log.Printf("Failed to cancel pipeline: %v", err)
+		http.Error(w, "Failed to cancel the pipeline: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Pipeline canceled successfully",
+	})
+}
+
+func DeletePipelineHandler(w http.ResponseWriter, r *http.Request) {
+	type GitlabDeletePipelinePayload struct {
+		ID        int64 `json:"id"`
+		ProjectId int   `json:"project_id"`
+	}
+
+	user := getUser(w, r)
+	if user == nil {
+		return
+	}
+
+	body := getBody(w, r)
+	if body == nil {
+		return
+	}
+
+	var payload GitlabDeletePipelinePayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		log.Printf("json unmarshal error: %v", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
+	}
+
+	pipelineID := payload.ID
+	projectID := payload.ProjectId
+	if pipelineID == 0 || projectID == 0 {
+		http.Error(w, "Missing pipeline ID or project ID in request body", http.StatusBadRequest)
+		return
+	}
+
+	gitClient := gitlabTools.Connect(user.AccessToken)
+	if gitClient == nil {
+		http.Error(w, "Failed to create GitLab client", http.StatusInternalServerError)
+		return
+	}
+
+	err := gitlabTools.DeletePipeline(gitClient, projectID, pipelineID)
+	if err != nil {
+		log.Printf("Failed to delete pipeline: %v", err)
+		http.Error(w, "Failed to delete the pipeline: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "Pipeline deleted successfully",
 	})
 }

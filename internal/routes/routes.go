@@ -22,14 +22,18 @@ func MountHandler(r *chi.Mux) {
 		r.Use(middleware.AuthMiddleware)
 
 		r.Get("/projects", handlers.ListProjectsHandler)
-		r.Get("/projects/{projectID}/pipelines", handlers.GetPipelinesHandler)
+		r.Get("/projects/{projectID}/pipelines", handlers.GetPipelinesHandler) //TODO useless endpoint?
 
 		r.Get("/subscribe/{projectID}", handlers.WebhookSubscribeHandler)
 
 		r.Get("/unsubscribe/{projectID}", handlers.WebhookUnsubscribeHandler)
 
-		r.Post("/pipelines/rerun", handlers.RerunPipelineHandler)
-		r.Post("/pipelines/run", handlers.RunPipeline)
+		r.Route("/pipelines", func(r chi.Router) {
+			r.Post("/rerun", handlers.RerunPipelineHandler)
+			r.Post("/run", handlers.RunPipeline)
+			r.Post("/cancel", handlers.CancelPipelineHandler)
+			r.Post("/delete", handlers.DeletePipelineHandler)
+		})
 
 		r.Get("/me", handlers.GetMeHandler) //TODO remove this test endpoint later
 	})
