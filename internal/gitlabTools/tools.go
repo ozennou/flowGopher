@@ -76,9 +76,18 @@ func RerunLatestPipeline(git *gitlab.Client, projectID int, pipelineID int) erro
 	return nil
 }
 
+func ReRunPipeline(git *gitlab.Client, projectID int, pipelineID int64) (*gitlab.Pipeline, error) {
+	pipeline, _, err := git.Pipelines.RetryPipelineBuild(projectID, pipelineID)
+	if err != nil {
+		return nil, err
+	}
+
+	return pipeline, nil
+}
+
 func RunPipeline(git *gitlab.Client, projectID int, ref string) (*gitlab.Pipeline, error) {
 	options := &gitlab.CreatePipelineOptions{
-		Ref: &ref, // branch name, tag, or commit SHA
+		Ref: &ref,
 	}
 
 	pipeline, _, err := git.Pipelines.CreatePipeline(projectID, options)
@@ -87,4 +96,22 @@ func RunPipeline(git *gitlab.Client, projectID int, ref string) (*gitlab.Pipelin
 	}
 
 	return pipeline, nil
+}
+
+func CancelPipeline(git *gitlab.Client, projectID int, pipelineID int64) (*gitlab.Pipeline, error) {
+	pipeline, _, err := git.Pipelines.CancelPipelineBuild(projectID, pipelineID)
+	if err != nil {
+		return nil, err
+	}
+
+	return pipeline, nil
+}
+
+func DeletePipeline(git *gitlab.Client, projectID int, pipelineID int64) error {
+	_, err := git.Pipelines.DeletePipeline(projectID, pipelineID)
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
