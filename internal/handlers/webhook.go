@@ -2,11 +2,8 @@ package handlers
 
 import (
 	"encoding/json"
-	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
-	"flowGopher/internal/middleware"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -101,20 +98,8 @@ func GitLabWebhookHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ct := r.Header.Get("Content-Type")
-	if !strings.HasPrefix(ct, "application/json") {
-		http.Error(w, "Unsupported Media Type", http.StatusUnsupportedMediaType)
-		return
-	}
-
-	const maxBodyBytes = int64(2 << 20) // 2MB
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	defer r.Body.Close()
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		log.Printf("[webhook] read body error: %v", err)
-		http.Error(w, "Bad Request", http.StatusBadRequest)
+	body := getBody(w, r)
+	if body == nil {
 		return
 	}
 
@@ -158,10 +143,8 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get user from context
-	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
-	if !ok {
-		http.Error(w, "Unauthorized test", http.StatusUnauthorized)
+	user := getUser(w, r)
+	if user == nil {
 		return
 	}
 
@@ -228,9 +211,8 @@ func WebhookUnsubscribeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
 
-	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
-	if !ok {
-		http.Error(w, "Unauthorized test", http.StatusUnauthorized)
+	user := getUser(w, r)
+	if user == nil {
 		return
 	}
 
