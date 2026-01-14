@@ -5,11 +5,9 @@ import (
 	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
 	"flowGopher/internal/middleware"
-	"io"
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -116,8 +114,13 @@ func RerunPipelineHandler(w http.ResponseWriter, r *http.Request) {
 		ProjectId int   `json:"project_id"`
 	}
 
-	user, body := handlerHelper(w, r)
-	if user == nil || body == nil {
+	user := getUser(w, r)
+	if user == nil {
+		return
+	}
+
+	body := getBody(w, r)
+	if body == nil {
 		return
 	}
 
@@ -161,8 +164,13 @@ func RunPipeline(w http.ResponseWriter, r *http.Request) {
 		Ref       string `json:"ref"`
 	}
 
-	user, body := handlerHelper(w, r)
-	if user == nil || body == nil {
+	user := getUser(w, r)
+	if user == nil {
+		return
+	}
+
+	body := getBody(w, r)
+	if body == nil {
 		return
 	}
 
@@ -198,31 +206,4 @@ func RunPipeline(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": "Pipeline run successfully triggered",
 	})
-}
-
-func handlerHelper(w http.ResponseWriter, r *http.Request) (*database.User, []byte) {
-	user, ok := r.Context().Value(middleware.UserKey).(*database.User)
-
-	if !ok || user == nil {
-		http.Error(w, "User not found in context", http.StatusInternalServerError)
-		return nil, nil
-	}
-
-	ct := r.Header.Get("Content-Type")
-	if !strings.HasPrefix(ct, "application/json") {
-		http.Error(w, "Unsupported Media Type", http.StatusUnsupportedMediaType)
-		return nil, nil
-	}
-
-	const maxBodyBytes = int64(2 << 20) // 2MB
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	defer r.Body.Close()
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		log.Printf("read body error: %v", err)
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return nil, nil
-	}
-	return user, body
 }
