@@ -1,31 +1,13 @@
 package gitlabTools
 
 import (
+	"flowGopher/internal/tools"
 	"log"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
-func isWebhookExist(git *gitlab.Client, projectID int, hookURL string) *gitlab.ProjectHook {
-	hooks, _, err := git.Projects.ListProjectHooks(projectID, &gitlab.ListProjectHooksOptions{})
-	if err != nil {
-		log.Printf("Failed to list webhooks for project %d: %v", projectID, err)
-		return nil
-	}
-
-	for _, hook := range hooks {
-		if hook.URL == hookURL {
-			return hook
-		}
-	}
-	return nil
-}
-
 func AddProjectWebhook(git *gitlab.Client, projectID int, hookURL string, token string) (*gitlab.ProjectHook, error) {
-	if isWebhookExist(git, projectID, hookURL) != nil {
-		log.Printf("Webhook already exists for project %d with URL %s", projectID, hookURL)
-		return nil, nil
-	}
 	name := "flowGopher Webhook"
 	pushEvents := false
 	pipelineEvents := true
@@ -49,7 +31,7 @@ func AddProjectWebhook(git *gitlab.Client, projectID int, hookURL string, token 
 }
 
 func RemoveProjectWebhooks(git *gitlab.Client, projectID int, hookURL string) error {
-	hook := isWebhookExist(git, projectID, hookURL)
+	hook := tools.IsWebhookExist(git, projectID, hookURL) //TODO verify later
 	if hook == nil {
 		log.Printf("No webhooks found for project %d to remove", projectID)
 		return nil
@@ -114,4 +96,13 @@ func DeletePipeline(git *gitlab.Client, projectID int, pipelineID int64) error {
 	}
 
 	return nil
+}
+
+func GetProjectById(git *gitlab.Client, projectID int) *gitlab.Project {
+	project, _, err := git.Projects.GetProject(projectID, &gitlab.GetProjectOptions{})
+	if err != nil {
+		log.Printf("Failed to get project %d: %v", projectID, err)
+		return nil
+	}
+	return project
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"flowGopher/internal/database"
 	"flowGopher/internal/gitlabTools"
 	"fmt"
 	"log"
@@ -139,6 +140,7 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 
 	projectID, err := strconv.Atoi(projectIdStr)
 	if err != nil {
+		log.Printf("[webhook] invalid project_id: %v", err)
 		http.Error(w, "Invalid project_id in URL path", http.StatusBadRequest)
 		return
 	}
@@ -148,33 +150,14 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	webhookSecret := os.Getenv("GITLAB_WEBHOOK_SECRET")
-	if webhookSecret == "" {
-		log.Printf("[webhook] missing GITLAB_WEBHOOK_SECRET env")
-		http.Error(w, "Server not configured", http.StatusInternalServerError)
-		return
-	}
-
 	gitClient := gitlabTools.Connect(user.AccessToken)
 	if gitClient == nil {
+		log.Printf("[webhook] failed to connect to GitLab for user %d", user.GitlabID)
 		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
 		return
 	}
 
-	baseURL := os.Getenv("BASEURL")
-	if baseURL == "" {
-		baseURL = "http://localhost:8080" // fallback for development
-	}
-	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
-
-	hook, err := gitlabTools.AddProjectWebhook(gitClient, projectID, webhookURL, webhookSecret)
-	if err != nil {
-		log.Printf("Failed to add webhook to project %d: %v", projectID, err)
-		http.Error(w, "Failed to add webhook", http.StatusInternalServerError)
-		return
-	}
-
-	if hook == nil {
+	if !WebhookSubscribeHelper(w, r, user, projectID, gitClient) {
 		http.Error(w, "Webhook already exists", http.StatusConflict)
 		return
 	}
@@ -182,10 +165,6 @@ func WebhookSubscribeHandler(w http.ResponseWriter, r *http.Request) {
 	response := map[string]interface{}{
 		"success": true,
 		"message": "Webhook successfully created",
-		"hook": map[string]interface{}{
-			"id":  hook.ID,
-			"url": hook.URL,
-		},
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -201,13 +180,16 @@ func WebhookUnsubscribeHandler(w http.ResponseWriter, r *http.Request) {
 
 	projectID, err := strconv.Atoi(projectIdStr)
 	if err != nil {
+		log.Printf("[webhook] invalid project_id: %v", err)
 		http.Error(w, "Invalid project_id in URL path", http.StatusBadRequest)
 		return
 	}
 
 	baseURL := os.Getenv("BASEURL")
 	if baseURL == "" {
-		baseURL = "http://localhost:8080" // fallback for development
+		log.Printf("[webhook] missing BASEURL env")
+		http.Error(w, "Server not configured", http.StatusInternalServerError)
+		return
 	}
 	webhookURL := fmt.Sprintf("%s/webhooks/gitlab", baseURL)
 
@@ -218,20 +200,28 @@ func WebhookUnsubscribeHandler(w http.ResponseWriter, r *http.Request) {
 
 	gitClient := gitlabTools.Connect(user.AccessToken)
 	if gitClient == nil {
+		log.Printf("[webhook] failed to connect to GitLab for user %d", user.GitlabID)
 		http.Error(w, "Failed to connect to GitLab", http.StatusInternalServerError)
 		return
 	}
 
 	err = gitlabTools.RemoveProjectWebhooks(gitClient, projectID, webhookURL)
 	if err != nil {
-		log.Printf("Failed to remove webhooks from project %d: %v", projectID, err)
+		log.Printf("[webhook] failed to remove webhooks from project %d: %v", projectID, err)
 		http.Error(w, "Failed to remove webhooks", http.StatusInternalServerError)
+		return
+	}
+
+	err = database.UnsubscribeUserFromProject(user.GitlabID, projectID)
+	if err != nil {
+		log.Printf("[webhook] failed to unsubscribe user %d from project %d: %v", user.GitlabID, projectID, err)
+		http.Error(w, "Failed to unsubscribe from project", http.StatusInternalServerError)
 		return
 	}
 
 	response := map[string]interface{}{
 		"success": true,
-		"message": "Webhooks successfully removed",
+		"message": "Webhooks successfully removed and user unsubscribed",
 	}
 
 	w.Header().Set("Content-Type", "application/json")

@@ -6,11 +6,10 @@ import (
 	"os"
 	"time"
 
-	"flowGopher/internal/gitlabTools"
 	"flowGopher/internal/tools"
+	"flowGopher/internal/types"
 
-	// gitlab "gitlab.com/gitlab-org/api/client-go"
-
+	gitlab "gitlab.com/gitlab-org/api/client-go"
 	"golang.org/x/oauth2"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -39,13 +38,13 @@ func InitDB() {
 
 	fmt.Printf("Connected to %s database\n", dbType)
 
-	err = DB.AutoMigrate(&User{})
+	err = DB.AutoMigrate(&User{}, &Subscription{})
 	if err != nil {
 		log.Fatalf("Migration failed: %v", err)
 	}
 }
 
-func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*User, string, string, error) {
+func UpsertGitlabUser(gitUser *types.GitlabUser, token *oauth2.Token) (*User, string, string, error) {
 	jwtToken, expiryMins, err := tools.GenerateJWT(gitUser.ID)
 	if err != nil {
 		log.Printf("Error generating JWT: %v", err)
@@ -79,4 +78,54 @@ func UpsertGitlabUser(gitUser *gitlabTools.GitlabUser, token *oauth2.Token) (*Us
 	}
 
 	return &user, jwtToken, refreshToken, nil
+}
+
+func SubscribeUserToProject(userID int64, projectID int, webhookID int64, project *gitlab.Project) error {
+	subscription := Subscription{
+		UserID:      userID,
+		ProjectID:   projectID,
+		WebhookID:   webhookID,
+		ProjectPath: project.PathWithNamespace,
+	}
+
+	err := DB.Where(Subscription{UserID: userID, ProjectID: projectID}).
+		FirstOrCreate(&subscription).Error
+	if err != nil {
+		log.Printf("Error creating subscription: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+func UnsubscribeUserFromProject(userID int64, projectID int) error {
+	err := DB.Where("user_id = ? AND project_id = ?", userID, projectID).Delete(&Subscription{}).Error
+	if err != nil {
+		log.Printf("Error deleting subscription: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+func GetSubscriptionsByUserID(userID uint) ([]Subscription, error) {
+	var subscriptions []Subscription
+	err := DB.Where("user_id = ?", userID).Find(&subscriptions).Error
+	if err != nil {
+		log.Printf("Error fetching subscriptions: %v", err)
+		return nil, err
+	}
+	return subscriptions, nil
+}
+
+func IsWebhookExistInDatabase(userGitlabID int64, projectID int) bool {
+	var count int64
+	err := DB.Model(&Subscription{}).
+		Where("user_id = ? AND project_id = ?", userGitlabID, projectID).
+		Count(&count).Error
+	if err != nil {
+		log.Printf("Error checking webhook existence in DB: %v", err)
+		return false
+	}
+	return count > 0
 }

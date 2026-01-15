@@ -28,6 +28,8 @@ func MountHandler(r *chi.Mux) {
 
 		r.Get("/unsubscribe/{projectID}", handlers.WebhookUnsubscribeHandler)
 
+		r.Get("/subscriptions", handlers.ListSubscriptionsHandler)
+
 		r.Route("/pipelines", func(r chi.Router) {
 			r.Post("/rerun", handlers.RerunPipelineHandler)
 			r.Post("/run", handlers.RunPipeline)

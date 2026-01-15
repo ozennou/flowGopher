@@ -3,15 +3,10 @@ package gitlabTools
 import (
 	"log"
 
+	"flowGopher/internal/types"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 	"golang.org/x/oauth2"
 )
-
-type GitlabUser struct {
-	ID       int
-	Username string
-	Email    string
-}
 
 func Connect(token string) *gitlab.Client {
 	ts := oauth2.StaticTokenSource(
@@ -26,14 +21,14 @@ func Connect(token string) *gitlab.Client {
 	return git
 }
 
-func GetUserInfo(git *gitlab.Client) (*GitlabUser, error) {
+func GetUserInfo(git *gitlab.Client) (*types.GitlabUser, error) {
 	user, _, err := git.Users.CurrentUser()
 	if err != nil {
 		return nil, err
 	}
 
-	return &GitlabUser{
-		ID:       int(user.ID),
+	return &types.GitlabUser{
+		ID:       user.ID,
 		Username: user.Username,
 		Email:    user.Email,
 	}, nil

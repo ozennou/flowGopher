@@ -307,3 +307,36 @@ func DeletePipelineHandler(w http.ResponseWriter, r *http.Request) {
 		"message": "Pipeline deleted successfully",
 	})
 }
+
+func ListSubscriptionsHandler(w http.ResponseWriter, r *http.Request) {
+	user := getUser(w, r)
+	if user == nil {
+		return
+	}
+
+	subscriptions, err := database.GetSubscriptionsByUserID(user.ID)
+	if err != nil {
+		log.Printf("Failed to get subscriptions: %v", err)
+		http.Error(w, "Failed to get subscriptions: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	type SubscriptionResponse struct {
+		ProjectID   int    `json:"project_id"`
+		WebhookID   int64  `json:"webhook_id"`
+		ProjectPath string `json:"project_path"`
+	}
+
+	var response []SubscriptionResponse
+	for _, sub := range subscriptions {
+		response = append(response, SubscriptionResponse{
+			ProjectID:   sub.ProjectID,
+			WebhookID:   sub.WebhookID,
+			ProjectPath: sub.ProjectPath,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(response)
+}

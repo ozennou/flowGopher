@@ -10,11 +10,11 @@ import (
 )
 
 type Claims struct {
-	UserID int `json:"user_id"`
+	UserID int64 `json:"user_id"`
 	jwt.RegisteredClaims
 }
 
-func GenerateJWT(userID int) (string, int, error) {
+func GenerateJWT(userID int64) (string, int, error) {
 	secretKey := os.Getenv("JWT_SECRET")
 	if secretKey == "" {
 		return "", 0, fmt.Errorf("JWT_SECRET environment variable is not set")
@@ -37,7 +37,7 @@ func GenerateJWT(userID int) (string, int, error) {
 	return signedToken, expiryMins, err
 }
 
-func GenerateRefreshToken(userID int) (string, int, error) {
+func GenerateRefreshToken(userID int64) (string, int, error) {
 	secretKey := os.Getenv("JWT_SECRET")
 	if secretKey == "" {
 		return "", 0, fmt.Errorf("JWT_SECRET environment variable is not set")

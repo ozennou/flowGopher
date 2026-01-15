@@ -9,7 +9,7 @@ import (
 type User struct {
 	gorm.Model
 	Email               string `gorm:"uniqueIndex"`
-	GitlabID            int    `gorm:"uniqueIndex"`
+	GitlabID            int64  `gorm:"uniqueIndex"`
 	Username            string
 	AccessToken         string // GitLab OAuth access token (encrypted at rest) //TODO
 	RefreshToken        string // GitLab OAuth refresh token (encrypted at rest) //TODO
@@ -19,4 +19,12 @@ type User struct {
 	RefreshTokenSession string    `gorm:"uniqueIndex"` // JWT refresh token for this app
 	RefreshTokenExpiry  time.Time // Refresh token expiry (longer than session)
 	LastTokenRefresh    time.Time
+}
+
+type Subscription struct {
+	gorm.Model
+	UserID      int64  `gorm:"uniqueIndex:idx_user_project"`
+	ProjectID   int    `gorm:"uniqueIndex:idx_user_project"`
+	ProjectPath string `gorm:"index"`
+	WebhookID   int64
 }
