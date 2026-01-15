@@ -108,9 +108,9 @@ func UnsubscribeUserFromProject(userID int64, projectID int) error {
 	return nil
 }
 
-func GetSubscriptionsByUserID(userID uint) ([]Subscription, error) {
+func GetSubscriptionsByUserID(gitlabUserID int64) ([]Subscription, error) {
 	var subscriptions []Subscription
-	err := DB.Where("user_id = ?", userID).Find(&subscriptions).Error
+	err := DB.Where("user_id = ?", gitlabUserID).Find(&subscriptions).Error
 	if err != nil {
 		log.Printf("Error fetching subscriptions: %v", err)
 		return nil, err

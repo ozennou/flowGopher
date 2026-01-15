@@ -314,7 +314,7 @@ func ListSubscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subscriptions, err := database.GetSubscriptionsByUserID(user.ID)
+	subscriptions, err := database.GetSubscriptionsByUserID(user.GitlabID)
 	if err != nil {
 		log.Printf("Failed to get subscriptions: %v", err)
 		http.Error(w, "Failed to get subscriptions: "+err.Error(), http.StatusInternalServerError)
