@@ -6,7 +6,7 @@ toolchain go1.24.11
 
 require (
 	github.com/go-chi/chi/v5 v5.2.3
-	github.com/golang-jwt/jwt/v5 v5.3.0
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/joho/godotenv v1.5.1
 	gitlab.com/gitlab-org/api/client-go v1.12.0
 	golang.org/x/oauth2 v0.34.0
